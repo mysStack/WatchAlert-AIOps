@@ -129,9 +129,9 @@ func logs(ctx *ctx.Context, datasourceId, datasourceType string, rule models.Ale
 			StartAt: int32(startsAt.Unix()),
 			EndAt:   int32(curAt.Unix()),
 		}
-		log, count, err = cli.(provider.VictoriaLogsProvider).Query(queryOptions)
+		log, count, err = cli.(provider.VictoriaLogsProvider).QueryForAlert(queryOptions)
 		if err != nil {
-			logc.Errorf(ctx.Ctx, "VictoriaLogs查询失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, LogQL: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, rule.VictoriaLogsConfig.LogQL, err)
+			logc.Errorf(ctx.Ctx, "VictoriaLogs查询失败, 规则ID: %s, 数据源ID: %s", rule.RuleId, datasourceId)
 			return evaluation{}
 		}
 

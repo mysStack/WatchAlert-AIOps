@@ -12,9 +12,16 @@ import (
 )
 
 func Permission() gin.HandlerFunc {
+	return PermissionFor("")
+}
+
+// PermissionFor allows a secondary endpoint to reuse an existing role permission.
+func PermissionFor(requiredPath string) gin.HandlerFunc {
 	return func(context *gin.Context) {
 		tid := context.Request.Header.Get(TenantIDHeaderKey)
 		if tid == "null" || tid == "" {
+			response.PermissionFail(context)
+			context.Abort()
 			return
 		}
 
@@ -57,8 +64,7 @@ func Permission() gin.HandlerFunc {
 
 		// 获取租户用户关联信息
 		tenantUserInfo, err := c.DB.Tenant().GetTenantLinkedUserInfo(tid, userId)
-		if err != nil {
-			logc.Errorf(c.Ctx, "获取租户用户角色失败: %s", err.Error())
+		if err != nil || tenantUserInfo.UserID != userId || tenantUserInfo.UserRole == "" {
 			response.TokenFail(context)
 			context.Abort()
 			return
@@ -76,7 +82,10 @@ func Permission() gin.HandlerFunc {
 		}
 
 		// 权限匹配
-		urlPath := context.Request.URL.Path
+		urlPath := requiredPath
+		if urlPath == "" {
+			urlPath = context.Request.URL.Path
+		}
 		if !hasPermission(role.Permissions, urlPath) {
 			response.PermissionFail(context)
 			context.Abort()

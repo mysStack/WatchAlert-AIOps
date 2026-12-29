@@ -59,7 +59,7 @@ func (datasourceController datasourceController) API(gin *gin.RouterGroup) {
 	)
 	{
 		c.POST("ping", datasourceController.Ping)
-		c.POST("searchLogs", datasourceController.SearchLogs)
+		c.POST("searchLogs", middleware.PermissionFor(models.PermissionsInfo()["dataSourceGet"].API), datasourceController.SearchLogs)
 		c.GET("query", datasourceController.PromQuery)
 		c.GET("queryRange", datasourceController.PromQueryRange)
 		c.GET("metricNames", datasourceController.PromMetricNames)
@@ -341,18 +341,39 @@ func (datasourceController datasourceController) Ping(ctx *gin.Context) {
 	})
 }
 
-// SearchViewLogsContent Logs 数据预览
+func logPreviewSource(tenantID string, r *types.RequestSearchLogsContent, get func(interface{}) (interface{}, interface{})) (models.AlertDataSource, error) {
+	if tenantID == "" || r.DatasourceId == "" {
+		return models.AlertDataSource{}, fmt.Errorf("缺少租户或数据源")
+	}
+	data, err := get(&types.RequestDatasourceQuery{TenantId: tenantID, ID: r.DatasourceId})
+	source, ok := data.(models.AlertDataSource)
+	if err != nil || !ok || source.TenantId != tenantID || source.ID != r.DatasourceId || source.Type != r.Type {
+		return models.AlertDataSource{}, fmt.Errorf("数据源不存在或类型不匹配")
+	}
+	return source, nil
+}
+
+func victoriaPreviewOptions(r *types.RequestSearchLogsContent, query string, now time.Time) provider.LogQueryOptions {
+	return provider.LogQueryOptions{
+		VictoriaLogs: provider.VictoriaLogs{Query: query},
+		StartAt:      now.Add(-r.GetLogScopeDuration()).Unix(),
+		EndAt:        now.Unix(),
+	}
+}
+
+// SearchLogs 查询当前租户的日志预览。
 func (datasourceController datasourceController) SearchLogs(ctx *gin.Context) {
 	r := new(types.RequestSearchLogsContent)
 	BindJson(ctx, r)
 
+	if ctx.IsAborted() {
+		return
+	}
 	Service(ctx, func() (interface{}, interface{}) {
-		data, err := services.DatasourceService.Get(&types.RequestDatasourceQuery{ID: r.DatasourceId})
+		datasource, err := logPreviewSource(ctx.GetString(middleware.TenantIDHeaderKey), r, services.DatasourceService.Get)
 		if err != nil {
 			return nil, err
 		}
-
-		datasource := data.(models.AlertDataSource)
 
 		var (
 			client  provider.LogsFactoryProvider
@@ -390,11 +411,7 @@ func (datasourceController datasourceController) SearchLogs(ctx *gin.Context) {
 				return nil, err
 			}
 
-			options = provider.LogQueryOptions{
-				VictoriaLogs: provider.VictoriaLogs{
-					Query: QueryStr,
-				},
-			}
+			options = victoriaPreviewOptions(r, QueryStr, time.Now())
 		case provider.ElasticSearchDsProviderName:
 			client, err = provider.NewElasticSearchClient(ctx, datasource)
 			if err != nil {
@@ -419,6 +436,8 @@ func (datasourceController datasourceController) SearchLogs(ctx *gin.Context) {
 					Query: QueryStr,
 				},
 			}
+		default:
+			return nil, fmt.Errorf("不支持的日志数据源")
 		}
 
 		query, _, err := client.Query(options)

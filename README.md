@@ -8,6 +8,22 @@
 - **计划接入**　将触发和恢复事件交给 Holmes Console，由 HolmesGPT 执行只读调查。自动处理和变更审批尚未上线。
 - **兼容性**　沿用 WatchAlert API、规则 JSON 格式与 Helm Chart 名称。独立的 Web 镜像来自上游。
 
+## 定制版开发与验证
+
+`custom` 从上游 `v3.10.0` 建立，包含 API Key 属主校验修复 #272。新功能与修复从 `custom` 分支开发。生产环境仍需单独发布。分支推送只测试和构建，符合 `vX.Y.Z-aiops.N` 格式且指向 `custom` 历史的版本标签才会触发 GHCR 镜像发布。
+
+- **告警恢复**　查询失败、指标截断或多数据源部分失败会暂停整条规则的恢复判断，清除已累计的正常时间。成功的空向量保留上游行为，支持 `up == 0` 等过滤式查询。
+- **日志预览**　通过当前租户和数据源详情读取权限查询。VictoriaLogs 使用页面传入的分钟数，缺省 15 分钟。
+- **日志计数**　原始查询触及样本上限时，在同一时间范围追加服务端计数。支持以 `| stats count()` 或 `| stats count() as hits` 结尾的单值查询。分组统计仍按结果行数判断。
+- **前端**　[WatchAlert-AIOps-web](https://github.com/mysStack/WatchAlert-AIOps-web) 单独维护。
+
+```bash
+go test -mod=readonly ./alert/... ./api ./internal/middleware ./pkg/provider ./pkg/oidc ./pkg/tools
+CGO_ENABLED=0 go build -mod=readonly -o /tmp/w8t ./cmd
+# Linux 本地 Docker，使用独立的临时日志库和 800 条合成日志
+bash scripts/test-victorialogs.sh
+```
+
 ## 上游功能概览
 
 🌐 **统一可观测性**
