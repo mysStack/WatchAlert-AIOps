@@ -1,8 +1,20 @@
-# watchalert
+# WatchAlert-AIOps Helm Chart
 
 ![Version: 0.1.0](https://img.shields.io/badge/Version-0.1.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 1.16.0](https://img.shields.io/badge/AppVersion-1.16.0-informational?style=flat-square)
 
-A Helm chart for Kubernetes
+Chart 标识继续使用 `watchalert`，现有 release、服务地址和数据卷无需改名。
+
+### Web 显示名称
+
+默认的 `web.config` 在 Nginx 的 server 块内引入 [aiops.conf](files/web/aiops.conf)。配置只处理静态资源，保留上游版权、WatchAlert JSON 和 API 响应。Web 镜像已在 `cairry/watchalert-web:v3.10.0` 上验证，需要 Nginx 启用 `http_sub_module`。
+
+自定义 `web.config` 时，在 server 块内与 `location /api` 同级加入以下模板。已有相同路径的 location 时请合并配置。
+
+```nginx
+{{ .Files.Get "files/web/aiops.conf" | nindent 4 }}
+```
+
+升级 Web 镜像时，请核对入口脚本、Logo 路径和页面文案是否变化。发布前检查 `nginx -t`，并验证登录页、页面标题、导航标识和规则导入。更换配置后请滚动更新 Web Pod，使挂载的 Nginx 配置生效。
 
 ## Values
 

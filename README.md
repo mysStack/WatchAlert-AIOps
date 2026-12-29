@@ -1,24 +1,14 @@
-<p align="center">
-  <a href="https://github.com/w8t-io/WatchAlert"> 
-    <img src="WatchAlert.png" alt="cloud native monitoring" width="200" height="auto" /></a>
-</p>
+# WatchAlert-AIOps
 
-<p align="center">
-  <b>🌐 WatchAlert —— 轻量级智能监控告警引擎，聚焦于可观测性与系统稳定性保障</b>
-</p>
+[WatchAlert-AIOps](https://github.com/mysStack/WatchAlert-AIOps) 是 mysStack 基于 [opsre/WatchAlert](https://github.com/opsre/WatchAlert) 维护的分支版本，用于集中管理告警、值班与故障调查。
 
-<p align="center">
-<a href="https://github.com/w8t-io/WatchAlert/graphs/contributors">
-  <img alt="GitHub contributors" src="https://img.shields.io/github/contributors-anon/w8t-io/WatchAlert"/></a>
-<img alt="GitHub Repo stars" src="https://img.shields.io/github/stars/w8t-io/WatchAlert">
-<img alt="GitHub forks" src="https://img.shields.io/github/forks/w8t-io/WatchAlert">
-<img alt="GitHub Repo issues" src="https://img.shields.io/github/issues/w8t-io/WatchAlert">
+## 版本说明
 
-> 演示环境：http://8.130.183.211（admin / 123）
+- **已提供**　沿用上游告警与值班能力，提供 WatchAlert-AIOps 登录页、页面标题和导航标识的 [Helm 部署配置](deploy/helmchart/README.md)。
+- **计划接入**　将触发和恢复事件交给 Holmes Console，由 HolmesGPT 执行只读调查。自动处理和变更审批尚未上线。
+- **兼容性**　沿用 WatchAlert API、规则 JSON 格式与 Helm Chart 名称。独立的 Web 镜像来自上游。
 
-![img.png](assets/hi.png)
-
-## 🔍 亮点
+## 上游功能概览
 
 🌐 **统一可观测性**
 
@@ -55,13 +45,13 @@
 - 支持多租户隔离、角色权限、API Key 和审计日志，适合团队协作与多环境管理
 - 支持 LDAP 和 OIDC 等企业级身份接入，降低统一运维管理成本
 
-## 📚 文档
+## 📚 上游文档
 
 - [功能介绍](https://cairry.github.io/docs/)
 - [快速部署](https://cairry.github.io/docs/install/docker.html)
 
 
-## 🎉 预览
+## 🎉 上游界面预览
 | ![Login](assets/login.png) | ![Home](assets/home.png)            |
 |:--------------------------:|------------------------------|
 |    ![rule](assets/rule.png)     | ![faultcenter](assets/faultcenter.png)  |
@@ -69,13 +59,13 @@
 |  ![probe](assets/probe.png)   | ![datasource](assets/datasource.png)|
 |   ![tenant](assets/tenant.png)      | ![notity](assets/notify.png)             |
 
-## 🧑‍💻 交流
+## 🧑‍💻 上游社区
 - 搜索微信号 `Cairry8`，备注 `WatchAlert 入群`
 
-## 🏆 赞助
+## 🏆 赞助上游项目
 - [前往查看](./sponsors-alternative.md)
 - 欢迎通过项目顶部的 "**Sponsor**" 按钮支持我们！
 
-## 🎸 支持
+## 🎸 支持上游项目
 - 如果你觉得 WatchAlert 还不错，可以通过 Star 来表示你的喜欢
 - 在公司或个人项目中使用 WatchAlert，并帮忙推广给伙伴使用
