@@ -12,7 +12,7 @@ import (
 )
 
 // Logs 包含 AliSLS、Loki、ElasticSearch 数据源
-func logs(ctx *ctx.Context, datasourceId, datasourceType string, rule models.AlertRule) []string {
+func logs(ctx *ctx.Context, datasourceId, datasourceType string, rule models.AlertRule) evaluation {
 	var (
 		// 日志信息
 		log provider.Logs
@@ -30,7 +30,7 @@ func logs(ctx *ctx.Context, datasourceId, datasourceType string, rule models.Ale
 	cli, err := pools.GetClient(datasourceId)
 	if err != nil {
 		logc.Errorf(ctx.Ctx, "获取数据源客户端失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, err)
-		return []string{}
+		return evaluation{}
 	}
 
 	switch datasourceType {
@@ -46,14 +46,14 @@ func logs(ctx *ctx.Context, datasourceId, datasourceType string, rule models.Ale
 		log, count, err = cli.(provider.LokiProvider).Query(queryOptions)
 		if err != nil {
 			logc.Errorf(ctx.Ctx, "Loki查询失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, LogQL: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, rule.LokiConfig.LogQL, err)
-			return []string{}
+			return evaluation{}
 		}
 
 		externalLabels = cli.(provider.LokiProvider).GetExternalLabels()
 		operator, value, err := process.ProcessRuleExpr(rule.LogEvalCondition)
 		if err != nil {
 			logc.Errorf(ctx.Ctx, "处理日志规则表达式失败, 规则ID: %s, 规则名称: %s, 表达式: %s, 错误: %v", rule.RuleId, rule.RuleName, rule.LogEvalCondition, err)
-			return []string{}
+			return evaluation{}
 		}
 
 		evalOptions = models.EvalCondition{
@@ -75,14 +75,14 @@ func logs(ctx *ctx.Context, datasourceId, datasourceType string, rule models.Ale
 		log, count, err = cli.(provider.AliCloudSlsDsProvider).Query(queryOptions)
 		if err != nil {
 			logc.Errorf(ctx.Ctx, "AliCloudSLS查询失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, LogQL: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, rule.AliCloudSLSConfig.LogQL, err)
-			return []string{}
+			return evaluation{}
 		}
 
 		externalLabels = cli.(provider.AliCloudSlsDsProvider).GetExternalLabels()
 		operator, value, err := process.ProcessRuleExpr(rule.LogEvalCondition)
 		if err != nil {
 			logc.Errorf(ctx.Ctx, "处理日志规则表达式失败, 规则ID: %s, 规则名称: %s, 表达式: %s, 错误: %v", rule.RuleId, rule.RuleName, rule.LogEvalCondition, err)
-			return []string{}
+			return evaluation{}
 		}
 
 		evalOptions = models.EvalCondition{
@@ -104,14 +104,14 @@ func logs(ctx *ctx.Context, datasourceId, datasourceType string, rule models.Ale
 		log, count, err = cli.(provider.ElasticSearchDsProvider).Query(queryOptions)
 		if err != nil {
 			logc.Errorf(ctx.Ctx, "ElasticSearch查询失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, 索引: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, rule.ElasticSearchConfig.Index, err)
-			return []string{}
+			return evaluation{}
 		}
 
 		externalLabels = cli.(provider.ElasticSearchDsProvider).GetExternalLabels()
 		operator, value, err := process.ProcessRuleExpr(rule.LogEvalCondition)
 		if err != nil {
 			logc.Errorf(ctx.Ctx, "处理日志规则表达式失败, 规则ID: %s, 规则名称: %s, 表达式: %s, 错误: %v", rule.RuleId, rule.RuleName, rule.LogEvalCondition, err)
-			return []string{}
+			return evaluation{}
 		}
 
 		evalOptions = models.EvalCondition{
@@ -132,14 +132,14 @@ func logs(ctx *ctx.Context, datasourceId, datasourceType string, rule models.Ale
 		log, count, err = cli.(provider.VictoriaLogsProvider).Query(queryOptions)
 		if err != nil {
 			logc.Errorf(ctx.Ctx, "VictoriaLogs查询失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, LogQL: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, rule.VictoriaLogsConfig.LogQL, err)
-			return []string{}
+			return evaluation{}
 		}
 
 		externalLabels = cli.(provider.VictoriaLogsProvider).GetExternalLabels()
 		operator, value, err := process.ProcessRuleExpr(rule.LogEvalCondition)
 		if err != nil {
 			logc.Errorf(ctx.Ctx, "处理日志规则表达式失败, 规则ID: %s, 规则名称: %s, 表达式: %s, 错误: %v", rule.RuleId, rule.RuleName, rule.LogEvalCondition, err)
-			return []string{}
+			return evaluation{}
 		}
 
 		evalOptions = models.EvalCondition{
@@ -156,14 +156,14 @@ func logs(ctx *ctx.Context, datasourceId, datasourceType string, rule models.Ale
 		log, count, err = cli.(provider.ClickHouseProvider).Query(queryOptions)
 		if err != nil {
 			logc.Errorf(ctx.Ctx, "ClickHouse查询失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, LogQL: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, rule.ClickHouseConfig.LogQL, err)
-			return []string{}
+			return evaluation{}
 		}
 
 		externalLabels = cli.(provider.ClickHouseProvider).GetExternalLabels()
 		operator, value, err := process.ProcessRuleExpr(rule.LogEvalCondition)
 		if err != nil {
 			logc.Errorf(ctx.Ctx, "处理日志规则表达式失败, 规则ID: %s, 规则名称: %s, 表达式: %s, 错误: %v", rule.RuleId, rule.RuleName, rule.LogEvalCondition, err)
-			return []string{}
+			return evaluation{}
 		}
 
 		evalOptions = models.EvalCondition{
@@ -171,10 +171,12 @@ func logs(ctx *ctx.Context, datasourceId, datasourceType string, rule models.Ale
 			QueryValue:    float64(count),
 			ExpectedValue: value,
 		}
+	default:
+		return evaluation{}
 	}
 
 	if count <= 0 {
-		return []string{}
+		return evaluation{complete: true}
 	}
 
 	// 唯一指纹基于 RuleId
@@ -227,5 +229,5 @@ func logs(ctx *ctx.Context, datasourceId, datasourceType string, rule models.Ale
 		process.PushEventToFaultCenter(ctx, event())
 	}
 
-	return curFingerprints
+	return evaluation{active: curFingerprints, complete: true}
 }

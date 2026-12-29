@@ -13,7 +13,7 @@ import (
 )
 
 // traces evaluates Jaeger and SkyWalking trace datasources.
-func traces(ctx *ctx.Context, datasourceId, datasourceType string, rule models.AlertRule) []string {
+func traces(ctx *ctx.Context, datasourceId, datasourceType string, rule models.AlertRule) evaluation {
 	var (
 		queryRes       []provider.Traces
 		externalLabels map[string]interface{}
@@ -32,7 +32,7 @@ func traces(ctx *ctx.Context, datasourceId, datasourceType string, rule models.A
 		tags = rule.SkyWalkingConfig.Tags
 		scope = rule.SkyWalkingConfig.Scope
 	default:
-		return []string{}
+		return evaluation{}
 	}
 
 	curAt := time.Now()
@@ -40,13 +40,13 @@ func traces(ctx *ctx.Context, datasourceId, datasourceType string, rule models.A
 	cli, err := ctx.Redis.ProviderPools().GetClient(datasourceId)
 	if err != nil {
 		logc.Errorf(ctx.Ctx, "获取链路数据源客户端失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, err)
-		return []string{}
+		return evaluation{}
 	}
 
 	traceClient, ok := cli.(provider.TracesFactoryProvider)
 	if !ok {
 		logc.Errorf(ctx.Ctx, "链路数据源客户端类型错误, 规则ID: %s, 数据源ID: %s", rule.RuleId, datasourceId)
-		return []string{}
+		return evaluation{}
 	}
 
 	queryRes, err = traceClient.Query(provider.TraceQueryOptions{
@@ -57,7 +57,7 @@ func traces(ctx *ctx.Context, datasourceId, datasourceType string, rule models.A
 	})
 	if err != nil {
 		logc.Errorf(ctx.Ctx, "%s查询失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, 服务: %s, 错误: %v", datasourceType, rule.RuleId, rule.RuleName, datasourceId, service, err)
-		return []string{}
+		return evaluation{}
 	}
 	externalLabels = traceClient.GetExternalLabels()
 
@@ -88,5 +88,5 @@ func traces(ctx *ctx.Context, datasourceId, datasourceType string, rule models.A
 		process.PushEventToFaultCenter(ctx, &event)
 	}
 
-	return curFingerprints
+	return evaluation{active: curFingerprints, complete: true}
 }

@@ -20,6 +20,7 @@ type (
 		Get(tenantId, ruleId, fingerprint string) (int64, error)
 		Delete(tenantId, ruleId, fingerprint string)
 		List(tenantId, ruleId string) map[string]int64
+		Reset(tenantId, ruleId string) error
 	}
 
 	PendingRecoverCacheKey string
@@ -77,4 +78,9 @@ func (p *PendingRecoverCache) List(tenantId, ruleId string) map[string]int64 {
 
 func BuildPendingRecoverCacheKey(tenantId, ruleId string) PendingRecoverCacheKey {
 	return PendingRecoverCacheKey(fmt.Sprintf("w8t:%s:pendingRecover:%s.fingerprints", tenantId, ruleId))
+}
+
+// Reset 只清除当前租户和规则的恢复计时，保留告警本身。
+func (p *PendingRecoverCache) Reset(tenantId, ruleId string) error {
+	return p.rc.Del(string(BuildPendingRecoverCacheKey(tenantId, ruleId))).Err()
 }

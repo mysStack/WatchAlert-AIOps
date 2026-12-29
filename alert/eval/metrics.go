@@ -34,27 +34,28 @@ type metricEvalContext struct {
 }
 
 // metrics Prometheus 数据源评估入口。
-func metrics(c *ctx.Context, datasourceId, _ string, rule models.AlertRule) []string {
+func metrics(c *ctx.Context, datasourceId, _ string, rule models.AlertRule) evaluation {
 	prometheus, err := getPrometheusProvider(c, datasourceId)
 	if err != nil {
 		logc.Errorf(c.Ctx, "获取Prometheus数据源失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, err)
-		return nil
+		return evaluation{}
 	}
 
-	series, err := queryMetrics(c, prometheus, rule)
+	series, complete, err := queryMetrics(c, prometheus, rule)
 	if err != nil {
 		logc.Errorf(c.Ctx, "Prometheus查询失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, PromQL: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, rule.PrometheusConfig.PromQL, err)
-		return nil
+		return evaluation{}
 	}
-	if len(series) == 0 {
-		return nil
-	}
-
 	rules := compileRules(c, rule)
 	if len(rules) == 0 {
-		return nil
+		return evaluation{}
 	}
 
+	complete = complete && len(rules) == len(rule.PrometheusConfig.Rules)
+	// 条件型 PromQL（如 up == 0）在恢复时会返回成功的空向量。
+	if len(series) == 0 {
+		return evaluation{complete: complete}
+	}
 	evalCtx := &metricEvalContext{
 		ctx:             c,
 		rule:            rule,
@@ -65,7 +66,7 @@ func metrics(c *ctx.Context, datasourceId, _ string, rule models.AlertRule) []st
 		callbackResults: make(map[string][]provider.Metrics),
 	}
 
-	return evalCtx.evalSeries(series, rules)
+	return evaluation{active: evalCtx.evalSeries(series, rules), complete: complete}
 }
 
 // getPrometheusProvider 获取并断言指定数据源的 Prometheus 客户端。
@@ -84,18 +85,18 @@ func getPrometheusProvider(c *ctx.Context, datasourceId string) (prometheus prov
 }
 
 // queryMetrics 执行 PromQL 查询，并对超出上限的结果做截断保护。
-func queryMetrics(c *ctx.Context, prometheus provider.PrometheusProvider, rule models.AlertRule) ([]provider.Metrics, error) {
-	series, err := prometheus.Query(rule.PrometheusConfig.PromQL)
+func queryMetrics(c *ctx.Context, prometheus provider.PrometheusProvider, rule models.AlertRule) ([]provider.Metrics, bool, error) {
+	series, complete, err := prometheus.QueryForAlert(rule.PrometheusConfig.PromQL)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	if len(series) > maxSeriesPerQuery {
 		logc.Errorf(c.Ctx, "Prometheus查询结果过多，可能影响性能，仅提取前 %d 个数据点，规则ID: %s, 规则名称: %s, 结果数量: %d", maxSeriesPerQuery, rule.RuleId, rule.RuleName, len(series))
-		series = series[:maxSeriesPerQuery]
+		return series[:maxSeriesPerQuery], false, nil
 	}
 
-	return series, nil
+	return series, complete, nil
 }
 
 // evalSeries 依次评估每个时间序列，返回本轮评估中处于触发/抑制状态的指纹列表。

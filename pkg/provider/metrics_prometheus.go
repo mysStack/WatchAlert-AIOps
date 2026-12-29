@@ -113,13 +113,22 @@ type MetricResult struct {
 }
 
 func (v PrometheusProvider) Query(promQL string) ([]Metrics, error) {
+	metrics, _, err := v.QueryForAlert(promQL)
+	return metrics, err
+}
+
+// QueryForAlert keeps usable samples, but partial queries and discarded samples
+// cannot establish that a previously firing series is now healthy.
+func (v PrometheusProvider) QueryForAlert(promQL string) ([]Metrics, bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(v.Timeout)*time.Second)
 	defer cancel()
-	result, _, err := v.client.Query(ctx, promQL, time.Now(), v1.WithTimeout(time.Duration(v.Timeout)*time.Second))
+	result, warnings, err := v.client.Query(ctx, promQL, time.Now(), v1.WithTimeout(time.Duration(v.Timeout)*time.Second))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return Vectors(result), nil
+	vector, ok := result.(model.Vector)
+	metrics := Vectors(result)
+	return metrics, ok && len(warnings) == 0 && len(vector) == len(metrics), nil
 }
 
 func (v PrometheusProvider) QueryRange(promQL string, start, end time.Time, step time.Duration) ([]Metrics, error) {

@@ -11,19 +11,19 @@ import (
 	"github.com/zeromicro/go-zero/core/logc"
 )
 
-func kubernetesEvent(ctx *ctx.Context, datasourceId, datasourceType string, rule models.AlertRule) []string {
+func kubernetesEvent(ctx *ctx.Context, datasourceId, datasourceType string, rule models.AlertRule) evaluation {
 	// 获取数据源实例信息
 	datasourceObj, err := ctx.DB.Datasource().GetInstance(datasourceId)
 	if err != nil {
 		logc.Errorf(ctx.Ctx, "获取数据源实例失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, err)
-		return []string{}
+		return evaluation{}
 	}
 
 	pools := ctx.Redis.ProviderPools()
 	cli, err := pools.GetClient(datasourceId)
 	if err != nil {
 		logc.Errorf(ctx.Ctx, "获取Kubernetes数据源客户端失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, err)
-		return []string{}
+		return evaluation{}
 	}
 
 	k8sClient := cli.(provider.KubernetesClient)
@@ -33,12 +33,12 @@ func kubernetesEvent(ctx *ctx.Context, datasourceId, datasourceType string, rule
 	k8sEventMap, err := k8sClient.GetWarningEvent(rule.KubernetesConfig.Reason, rule.KubernetesConfig.Scope, rule.KubernetesConfig.Filter)
 	if err != nil {
 		logc.Errorf(ctx.Ctx, "获取Kubernetes警告事件失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, 原因: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, rule.KubernetesConfig.Reason, err)
-		return []string{}
+		return evaluation{}
 	}
 
 	// 无事件返回
 	if len(k8sEventMap) == 0 {
-		return []string{}
+		return evaluation{complete: true}
 	}
 
 	// 遍历事件组，评估并生成告警
@@ -91,5 +91,5 @@ func kubernetesEvent(ctx *ctx.Context, datasourceId, datasourceType string, rule
 
 	}
 
-	return curFingerprints
+	return evaluation{active: curFingerprints, complete: true}
 }

@@ -13,13 +13,13 @@ import (
 	"github.com/zeromicro/go-zero/core/logc"
 )
 
-func cloudWatch(ctx *ctx.Context, datasourceId, datasourceType string, rule models.AlertRule) []string {
+func cloudWatch(ctx *ctx.Context, datasourceId, datasourceType string, rule models.AlertRule) evaluation {
 	var externalLabels map[string]interface{}
 	pools := ctx.Redis.ProviderPools()
 	cfg, err := pools.GetClient(datasourceId)
 	if err != nil {
 		logc.Errorf(ctx.Ctx, "获取CloudWatch数据源客户端失败, 规则ID: %s, 规则名称: %s, 数据源ID: %s, 错误: %v", rule.RuleId, rule.RuleName, datasourceId, err)
-		return []string{}
+		return evaluation{}
 	}
 
 	externalLabels = cfg.(provider.AwsConfig).GetExternalLabels()
@@ -42,7 +42,7 @@ func cloudWatch(ctx *ctx.Context, datasourceId, datasourceType string, rule mode
 		}
 		_, values := cloudwatch.MetricDataQuery(cli, query)
 		if len(values) == 0 {
-			return []string{}
+			return evaluation{}
 		}
 
 		event := process.BuildEvent(rule, func() map[string]interface{} {
@@ -67,11 +67,11 @@ func cloudWatch(ctx *ctx.Context, datasourceId, datasourceType string, rule mode
 			ExpectedValue: float64(rule.CloudWatchConfig.Threshold),
 		}
 
-		curFingerprints = append(curFingerprints, event.Fingerprint)
 		if process.EvalCondition(options) {
+			curFingerprints = append(curFingerprints, event.Fingerprint)
 			process.PushEventToFaultCenter(ctx, &event)
 		}
 	}
 
-	return curFingerprints
+	return evaluation{active: curFingerprints, complete: len(rule.CloudWatchConfig.Endpoints) > 0}
 }

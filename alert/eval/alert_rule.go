@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"runtime/debug"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"watchAlert/internal/ctx"
@@ -37,8 +36,15 @@ const (
 	TaskChannelBufferSize = 1
 )
 
+// 只有所有数据源都完整评估后，缺失的指纹才可作为恢复依据。
+// 零值表示评估失败，与成功但没有命中的情况分开。
+type evaluation struct {
+	active   []string
+	complete bool
+}
+
 // 数据源处理器映射
-var datasourceHandlers = map[string]func(*ctx.Context, string, string, models.AlertRule) []string{
+var datasourceHandlers = map[string]func(*ctx.Context, string, string, models.AlertRule) evaluation{
 	DatasourceTypePrometheus:      metrics,
 	DatasourceTypeAliCloudSLS:     logs,
 	DatasourceTypeLoki:            logs,
@@ -202,73 +208,69 @@ func (t *AlertRule) executeTask(rule models.AlertRule, taskChan chan struct{}) {
 		return
 	}
 
-	// 并发处理数据源
-	curFingerprints := t.processDatasources(rule)
+	t.finishEvaluation(rule, evaluateSources(rule, t.processSingleDatasource))
+}
 
-	// 处理恢复逻辑
+func evaluateSources(rule models.AlertRule, evaluate func(string, models.AlertRule) evaluation) evaluation {
+	results := make([]evaluation, len(rule.DatasourceIdList))
+	var wg sync.WaitGroup
+	for i, id := range rule.DatasourceIdList {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[i] = evaluate(id, rule)
+		}()
+	}
+	wg.Wait()
+
+	result := evaluation{complete: len(results) > 0}
+	for _, source := range results {
+		result.complete = result.complete && source.complete
+		result.active = append(result.active, source.active...)
+	}
+	return result
+}
+
+func (t *AlertRule) finishEvaluation(rule models.AlertRule, result evaluation) {
+	if !result.complete {
+		// 指纹可能跨数据源共享。保留本轮已触发的告警，禁止按缺失指纹推断恢复。
+		// 清除已累计的正常时间，避免下次成功查询把中断时间计入恢复窗口。
+		if err := t.ctx.Redis.PendingRecover().Reset(rule.TenantId, rule.RuleId); err != nil {
+			logc.Errorf(t.ctx.Ctx, "重置待恢复时间失败, ruleId=%s: %v", rule.RuleId, err)
+		}
+		return
+	}
 	t.Recover(rule.TenantId, rule.RuleId,
 		models.BuildAlertEventCacheKey(rule.TenantId, rule.FaultCenterId),
 		models.BuildFaultCenterInfoCacheKey(rule.TenantId, rule.FaultCenterId),
-		curFingerprints)
-}
-
-// processDatasources 处理数据源
-func (t *AlertRule) processDatasources(rule models.AlertRule) []string {
-	var (
-		curFingerprints []string
-		fingerprintChan = make(chan []string, len(rule.DatasourceIdList))
-		wg              sync.WaitGroup
-	)
-
-	// 启动工作协程
-	for _, dsId := range rule.DatasourceIdList {
-		wg.Add(1)
-		go func(dsId string) {
-			defer wg.Done()
-			fingerprints := t.processSingleDatasource(dsId, rule)
-			if len(fingerprints) > 0 {
-				fingerprintChan <- fingerprints
-			}
-		}(dsId)
-	}
-
-	go func() {
-		wg.Wait()
-		close(fingerprintChan)
-	}()
-
-	for fingerprints := range fingerprintChan {
-		curFingerprints = append(curFingerprints, fingerprints...)
-	}
-
-	return curFingerprints
+		result.active)
 }
 
 // processSingleDatasource 处理单个数据源
-func (t *AlertRule) processSingleDatasource(dsId string, rule models.AlertRule) []string {
+func (t *AlertRule) processSingleDatasource(dsId string, rule models.AlertRule) evaluation {
 	instance, err := t.ctx.DB.Datasource().GetInstance(dsId)
 	if err != nil {
 		logc.Errorf(t.ctx.Ctx, "Failed to get datasource instance %s: %v", dsId, err)
-		return nil
+		return evaluation{}
 	}
 
 	// 检查数据源健康状态
 	if ok, _ := provider.CheckDatasourceHealth(instance); !ok {
 		logc.Errorf(t.ctx.Ctx, "Datasource %s is unhealthy", dsId)
-		return nil
+		return evaluation{}
 	}
 
 	// 检查数据源是否启用
 	if !instance.GetEnabled() {
 		logc.Errorf(t.ctx.Ctx, "Datasource %s is disabled", dsId)
-		return nil
+		return evaluation{}
 	}
 
 	// 调用处理器
 	handler, exists := datasourceHandlers[rule.DatasourceType]
 	if !exists {
 		logc.Errorf(t.ctx.Ctx, "Unsupported datasource type: %s", rule.DatasourceType)
-		return nil
+		return evaluation{}
 	}
 
 	return handler(t.ctx, dsId, instance.Type, rule)
@@ -311,7 +313,7 @@ func (t *AlertRule) Recover(tenantId, ruleId string, eventCacheKey models.AlertE
 			continue
 		}
 
-		if !strings.Contains(event.RuleId, ruleId) {
+		if event == nil || event.RuleId != ruleId || event.IsRecovered {
 			continue
 		}
 
@@ -324,32 +326,18 @@ func (t *AlertRule) Recover(tenantId, ruleId string, eventCacheKey models.AlertE
 		activeRuleFingerprints = append(activeRuleFingerprints, fingerprint)
 	}
 
-	/*
-		从待恢复状态转换成告警状态（即在 Redis 中存在待恢复 且在 curFingerprints 存在告警的事件）
-	*/
-
-	// 获取当前待恢复的告警指纹列表
-	pendingFingerprints := t.ctx.Redis.PendingRecover().List(tenantId, ruleId)
-	if len(pendingFingerprints) != 0 {
-		for _, fingerprint := range curFingerprints {
-			if _, exists := pendingFingerprints[fingerprint]; !exists {
-				continue
-			}
-			event, ok := events[fingerprint]
-			if !ok {
-				continue
-			}
-
-			newEvent := event
-			// 转换成告警状态
-			err := newEvent.TransitionStatus(models.StateAlerting)
-			if err != nil {
-				logc.Errorf(t.ctx.Ctx, "Failed to transition to「alerting」state for fingerprint %s: %v", fingerprint, err)
-				continue
-			}
-			t.ctx.Redis.Alert().PushAlertEvent(newEvent)
-			t.ctx.Redis.PendingRecover().Delete(tenantId, ruleId, fingerprint)
+	// 失败期间计时已清除，重新命中时应依据事件状态恢复告警。
+	for _, fp := range curFingerprints {
+		event := events[fp]
+		if event == nil || event.RuleId != ruleId || event.Status != models.StatePendingRecovery {
+			continue
 		}
+		if err := event.TransitionStatus(models.StateAlerting); err != nil {
+			logc.Errorf(t.ctx.Ctx, "Failed to resume alert %s: %v", fp, err)
+			continue
+		}
+		t.ctx.Redis.Alert().PushAlertEvent(event)
+		t.ctx.Redis.PendingRecover().Delete(tenantId, ruleId, fp)
 	}
 
 	/*
