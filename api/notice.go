@@ -5,6 +5,7 @@ import (
 	middleware "watchAlert/internal/middleware"
 	"watchAlert/internal/services"
 	"watchAlert/internal/types"
+	"watchAlert/pkg/medium"
 	"watchAlert/pkg/tools"
 
 	"github.com/gin-gonic/gin"
@@ -154,6 +155,16 @@ func (noticeController noticeController) GetRecordMetric(ctx *gin.Context) {
 func (noticeController noticeController) Test(ctx *gin.Context) {
 	r := new(types.RequestNoticeTest)
 	BindJson(ctx, r)
+	if ctx.IsAborted() {
+		return
+	}
+	r.TenantId = ctx.GetString("TenantID")
+	if r.NoticeType == "Slack" && r.Hook == medium.SlackMountedHook {
+		middleware.PermissionFor("/api/w8t/notice/noticeCreate")(ctx)
+		if ctx.IsAborted() {
+			return
+		}
+	}
 
 	Service(ctx, func() (interface{}, interface{}) {
 		return services.NoticeService.Test(r)

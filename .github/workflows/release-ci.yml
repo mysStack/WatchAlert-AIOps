@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go test -mod=readonly ./alert/... ./api ./internal/middleware ./pkg/provider ./pkg/oidc ./pkg/tools
+      - run: go test -mod=readonly ./alert/... ./api ./internal/middleware ./internal/cache ./pkg/medium ./pkg/provider ./pkg/oidc ./pkg/tools
       # Cross-compile using the same module cache and toolchain as the tests.
       # The registry build context contains only these binaries, no checkout or credentials.
       - name: Compile Linux binaries

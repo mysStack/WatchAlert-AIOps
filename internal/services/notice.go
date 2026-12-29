@@ -188,6 +188,7 @@ func (n noticeService) Test(req interface{}) (interface{}, interface{}) {
 	}
 
 	err := mediums.Tester(n.ctx, mediums.SendParams{
+		TenantId:   r.TenantId,
 		NoticeType: r.NoticeType,
 		Hook:       r.Hook,
 		Headers:    r.Headers,

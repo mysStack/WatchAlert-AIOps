@@ -134,9 +134,9 @@ func NotInTheEffectiveTime(et models.EffectiveTime) bool {
 	return !isInValidTimeRange
 }
 
-// RecordAlertHisEvent 记录历史告警
-func RecordAlertHisEvent(ctx *ctx.Context, alert models.AlertCurEvent) error {
-	hisData := models.AlertHisEvent{
+// HistoryEvent builds the same archive row for both delivery paths.
+func HistoryEvent(alert models.AlertCurEvent) models.AlertHisEvent {
+	return models.AlertHisEvent{
 		TenantId:         alert.TenantId,
 		RuleGroupId:      alert.RuleGroupId,
 		EventId:          alert.EventId,
@@ -158,8 +158,10 @@ func RecordAlertHisEvent(ctx *ctx.Context, alert models.AlertCurEvent) error {
 		AlarmDuration:    alert.RecoverTime - alert.FirstTriggerTime,
 		SearchQL:         alert.SearchQL,
 	}
+}
 
-	err := ctx.DB.Event().CreateHistoryEvent(hisData)
+func RecordAlertHisEvent(ctx *ctx.Context, alert models.AlertCurEvent) error {
+	err := ctx.DB.Event().CreateHistoryEvent(HistoryEvent(alert))
 	if err != nil {
 		return fmt.Errorf("RecordAlertHisEvent, 恢复告警记录失败, err: %s", err)
 	}

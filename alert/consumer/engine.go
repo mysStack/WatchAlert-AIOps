@@ -6,6 +6,7 @@ import (
 	"runtime/debug"
 	"sync"
 	"time"
+	"watchAlert/alert/console"
 	"watchAlert/alert/mute"
 	"watchAlert/alert/process"
 	"watchAlert/internal/ctx"
@@ -49,7 +50,9 @@ type (
 	}
 
 	Consume struct {
-		ctx *ctx.Context
+		delivery *console.Delivery
+		results  *console.Results
+		ctx      *ctx.Context
 		sync.RWMutex
 		taskMu        sync.Mutex
 		tasks         map[string]*consumerTask
@@ -129,10 +132,23 @@ func (ag *AlertGroups) getNoticeId(alert *models.AlertCurEvent, faultCenter mode
 }
 
 func NewConsumerEngine(ctx *ctx.Context) ConsumeInterface {
-	return &Consume{
-		ctx:   ctx,
-		tasks: make(map[string]*consumerTask),
+	delivery, err := console.Open(ctx.DB.DB())
+	if err != nil {
+		logc.Error(ctx.Ctx, "Console delivery unavailable: check configuration and database")
 	}
+	if delivery != nil {
+		go delivery.Run(ctx.Ctx)
+	}
+	c := &Consume{
+		delivery: delivery,
+		ctx:      ctx,
+		tasks:    make(map[string]*consumerTask),
+	}
+	c.results, err = delivery.StartResults(ctx.Ctx, c.prepareResult)
+	if err != nil {
+		logc.Error(ctx.Ctx, "AI result ingress unavailable; original alert timing retained")
+	}
+	return c
 }
 
 func (c *Consume) Submit(faultCenter models.FaultCenter) {
@@ -340,11 +356,34 @@ func (c *Consume) filterAlertEvents(faultCenter models.FaultCenter, alerts map[s
 			continue
 		}
 
-		// 记录恢复状态的事件
+		// Copy each eligible event before grouping human notifications. The
+		// machine channel never updates LastSendTime or uses a user-supplied hook.
+		machine := c.delivery.Accepts(faultCenter, event) &&
+			!mute.IsMuted(mute.MuteParams{TenantId: event.TenantId, Labels: event.Labels, IsRecovered: event.IsRecovered, RecoverNotify: faultCenter.RecoverNotify})
 		if event.IsRecovered {
-			c.removeAlertFromCache(event)
-			if err := process.RecordAlertHisEvent(c.ctx, *event); err != nil {
-				logc.Error(c.ctx.Ctx, fmt.Sprintf("Failed to record alert history: %v", err))
+			var err error
+			fresh := true
+			if machine {
+				history := process.HistoryEvent(*event)
+				fresh, err = c.delivery.Record(c.ctx.Ctx, event, &history)
+			} else {
+				err = process.RecordAlertHisEvent(c.ctx, *event)
+			}
+			if err != nil {
+				logc.Error(c.ctx.Ctx, "Recovery archive failed; retaining event for retry")
+				continue
+			}
+			if err := c.ctx.Redis.Alert().RemoveRecoveredEvent(event); err != nil {
+				logc.Error(c.ctx.Ctx, "Failed to remove archived recovery from cache")
+			}
+			if !fresh {
+				continue
+			}
+		} else if machine {
+			if _, err := c.delivery.Record(c.ctx.Ctx, event, nil); err != nil {
+				logc.Error(c.ctx.Ctx, "Console enqueue failed; continuing human notification")
+			} else if c.waitForResult(faultCenter, event) {
+				continue
 			}
 		}
 
@@ -404,11 +443,6 @@ func (c *Consume) processAlertGroup(faultCenter models.FaultCenter, noticeId str
 	if err := g.Wait(); err != nil {
 		logc.Errorf(c.ctx.Ctx, "Alert group processing failed: %v", err)
 	}
-}
-
-// removeAlertFromCache 从缓存中删除告警
-func (c *Consume) removeAlertFromCache(alert *models.AlertCurEvent) {
-	c.ctx.Redis.Alert().RemoveAlertEvent(alert.TenantId, alert.FaultCenterId, alert.Fingerprint)
 }
 
 // RestartAllConsumers 重启消费进程

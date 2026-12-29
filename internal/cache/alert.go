@@ -23,6 +23,7 @@ type (
 	AlertCacheInterface interface {
 		PushAlertEvent(event *models.AlertCurEvent)
 		RemoveAlertEvent(tenantId, faultCenterId, fingerprint string)
+		RemoveRecoveredEvent(event *models.AlertCurEvent) error
 		GetFingerprintsByRuleId(tenantId, faultCenterId, ruleId string) []string
 		GetAllEvents(key models.AlertEventCacheKey) (map[string]*models.AlertCurEvent, error)
 		GetEventFromCache(tenantId, faultCenterId, fingerprint string) (models.AlertCurEvent, error)
@@ -120,4 +121,26 @@ func (a *AlertCache) getEventCacheHash(key models.AlertEventCacheKey, field stri
 
 func (a *AlertCache) getEventCacheHashAll(key models.AlertEventCacheKey) (map[string]string, error) {
 	return a.rc.HGetAll(string(key)).Result()
+}
+
+// RemoveRecoveredEvent never deletes a new cycle that reused the fingerprint
+// while the previous cycle was being archived.
+func (a *AlertCache) RemoveRecoveredEvent(event *models.AlertCurEvent) error {
+	key := string(models.BuildAlertEventCacheKey(event.TenantId, event.FaultCenterId))
+	raw, err := a.rc.HGet(key, event.Fingerprint).Result()
+	if err == redis.Nil {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var live models.AlertCurEvent
+	if err := sonic.UnmarshalString(raw, &live); err != nil {
+		return err
+	}
+	if !live.IsRecovered || live.Status != models.StateRecovered || live.EventId != event.EventId ||
+		live.RuleId != event.RuleId || live.FirstTriggerTime != event.FirstTriggerTime {
+		return nil
+	}
+	return a.rc.Eval("if redis.call('HGET',KEYS[1],ARGV[1]) == ARGV[2] then return redis.call('HDEL',KEYS[1],ARGV[1]) end return 0", []string{key}, event.Fingerprint, raw).Err()
 }

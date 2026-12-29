@@ -333,6 +333,13 @@ type WebhookContent struct {
 
 // generateAlertContent 生成告警内容
 func generateAlertContent(ctx *ctx.Context, alert *models.AlertCurEvent, noticeData models.AlertNotice, route models.Route) string {
+	if route.NoticeType == "Slack" && route.Hook == mediums.SlackMountedHook && route.NoticeTmplId == "" {
+		state := "监控告警，请人工关注"
+		if alert.IsRecovered {
+			state = "监控已恢复，尚未判定处置原因"
+		}
+		return slackText(fmt.Sprintf("【%s】%s · #%s", alert.Severity, state, alert.EventId))
+	}
 	if route.NoticeType == "WebHook" || route.NoticeType == "SREFlow" {
 		users, ok := ctx.DB.DutyCalendar().GetDutyUserData(*noticeData.GetDutyId(), time.Now().Format("2006-1-2"))
 		if !ok || len(users) == 0 {

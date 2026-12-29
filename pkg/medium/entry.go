@@ -68,7 +68,7 @@ func Sender(ctx *ctx.Context, sendParams SendParams) error {
 
 	// 记录成功发送的日志
 	addRecord(ctx, sendParams, 0, sendParams.Content, "success")
-	logc.Info(ctx.Ctx, fmt.Sprintf("Send alarm ok, msg: %s", sendParams.Content))
+	logc.Infof(ctx.Ctx, "Send alarm ok, type=%s event=%s", sendParams.NoticeType, sendParams.EventId)
 	return nil
 }
 

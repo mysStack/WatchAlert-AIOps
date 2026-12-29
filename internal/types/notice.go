@@ -39,6 +39,7 @@ type RequestNoticeQuery struct {
 }
 
 type RequestNoticeTest struct {
+	TenantId   string            `json:"-"`
 	NoticeType string            `json:"noticeType"`
 	Hook       string            `json:"hook"`
 	Headers    map[string]string `json:"headers"`
